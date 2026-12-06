@@ -1221,7 +1221,7 @@ if(lb)new MutationObserver(function(){if(lb.hidden)game()}).observe(lb,{attribut
 (function () {
   'use strict';
   var LS_URL = 'duelWS', LS_TOKEN = 'duelWSToken', LS_ACTIVE = 'duelWSActive';
-  var DEFAULT_URL = window.DUEL_WS || ''; // adresse du serveur, pour la fixer une fois pour toutes (sinon : champ dans l'écran « Jeu libre »)
+  var DEFAULT_URL = window.DUEL_WS || 'wss://strat-ge-production.up.railway.app/ws'; // adresse du serveur, pour la fixer une fois pour toutes (sinon : champ dans l'écran « Jeu libre »)
 
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
