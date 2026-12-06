@@ -1,0 +1,13 @@
+{
+  "name": "stratege-serveur",
+  "version": "1.0.0",
+  "description": "Serveur de partie en ligne pour Stratège",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node engine.test.js && node server.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED",
+  "private": true
+}
