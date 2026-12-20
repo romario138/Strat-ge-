@@ -1595,11 +1595,16 @@ try{ACC.user=JSON.parse(lsGet(LU)||'null')}catch(e){}
 if(!lsGet(LA))ACC.user=null;
 Object.defineProperty(ACC,'note',{get:function(){return Date.now()-(this._at||0)<12000?this._n:''},set:function(v){this._n=v;this._at=Date.now()}});
 function say(t,bad){var m=el('amsg');if(!m)return;m.textContent=t;m.style.color=bad?'#ff9a9a':'#ffd96a'}
+function pPhone(v){var s=String(v||'').replace(/[\s.\-()]/g,'').replace(/^(\+|00)?237/,'');if(!/^6\d{8}$/.test(s))return{err:'Numéro invalide : 9 chiffres commençant par 6.'};var op=/^(67|65[0-4]|68)/.test(s)?'MTN':/^(69|65[5-9]|64)/.test(s)?'Orange':'';if(!op)return{err:'Seuls les numéros MTN et Orange sont acceptés.'};return{phone:s,op:op}}
+function phoneField(){return'<label>Numéro Mobile Money (MTN ou Orange)<input class="gi" id="aph" type="tel" inputmode="tel" maxlength="16" autocomplete="tel" placeholder="6XXXXXXXX"></label><div id="aphh" style="min-height:18px;font-size:13px;font-weight:700;color:#7dff9a"></div><small>Il servira à tes dépôts et retraits. Un numéro = un compte, et il ne pourra pas être changé.</small>'}
+document.addEventListener('input',function(e){if(e.target&&e.target.id==='aph'){var r=pPhone(e.target.value),h=el('aphh');if(h)h.textContent=r.err?'':'✅ '+r.op}});
+function phoneLine(){var u=ACC.user;return u.phone?'<p>📱 '+(u.op==='mtn'?'MTN':'Orange')+' · '+esc(u.phone)+' <small>(dépôts et retraits)</small></p>':'<button class="gb" data-w="acc_phone">📱 Ajouter mon numéro MTN / Orange</button>'}
 function box(){
- if(ACC.user)return'<div class="gp" id="accbox"><b>👤 '+esc(ACC.user.name)+' · 🪙 '+esc(ACC.user.kobo)+' kobo</b><p>'+esc(ACC.note||'Compte connecté : ton pseudo est utilisé en ligne.')+'</p><button class="gb s" data-w="acc_out">Se déconnecter</button></div>';
+ if(ACC.user&&ACC.mode==='phone')return'<div class="gp" id="accbox"><b style="display:block;margin-bottom:6px;font-size:17px">📱 Mon numéro Mobile Money</b>'+phoneField()+'<div id="amsg" style="min-height:20px;margin:6px 0;font-weight:700"></div><button class="gb" data-w="acc_savephone">Enregistrer mon numéro</button><button class="gb s" data-w="acc_back">Retour</button></div>';
+ if(ACC.user)return'<div class="gp" id="accbox"><b>👤 '+esc(ACC.user.name)+' · 🪙 '+esc(ACC.user.kobo)+' kobo</b><p>'+esc(ACC.note||'Compte connecté : ton pseudo est utilisé en ligne.')+'</p>'+phoneLine()+'<button class="gb s" data-w="acc_out">Se déconnecter</button></div>';
  if(ACC.mode){var reg=ACC.mode==='reg';
   return'<div class="gp" id="accbox"><b style="display:block;margin-bottom:6px;font-size:17px">'+(reg?'✨ Créer un compte':'🔑 Se connecter')+'</b>'
-   +'<label>Pseudo<input class="gi" id="au" maxlength="16" autocapitalize="off" autocomplete="username" spellcheck="false" placeholder="3 à 16 caractères"></label>'
+   +'<label>Pseudo<input class="gi" id="au" maxlength="16" autocapitalize="off" autocomplete="username" spellcheck="false" placeholder="3 à 16 caractères"></label>'+(reg?phoneField():'')
    +'<label>Mot de passe<input class="gi" id="ap" type="password" maxlength="64" autocomplete="'+(reg?'new-password':'current-password')+'" placeholder="8 caractères minimum"></label>'
    +(reg?'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aa" style="width:22px;height:22px"> J’ai 18 ans ou plus</label>':'')
    +'<div id="amsg" style="min-height:20px;margin:6px 0;font-weight:700"></div>'
@@ -1652,6 +1657,11 @@ function saveUser(u,tok){ACC.user=u;window.KOBO_NOW=u.kobo;lsSet(LU,JSON.stringi
 function clearUser(){ACC.user=null;window.KOBO_NOW=null;lsDel(LA);lsDel(LU)}
 if(ACC.user)window.KOBO_NOW=ACC.user.kobo;
 function act(k){
+ if(k==='acc_phone'){ACC.note='';ACC.mode='phone';render();return}
+ if(k==='acc_savephone'){
+  if(ACC.busy)return;var pr=pPhone((el('aph')||{}).value);if(pr.err)return say(pr.err,1);
+  ACC.busy=true;say('⏳ Enregistrement…');
+  request({t:'set_phone',phone:pr.phone},function(m){ACC.busy=false;if(m.t==='me'){saveUser(m.user);ACC.mode=null;ACC.note='✅ Numéro '+pr.op+' enregistré.';render()}else say(m.msg||'Erreur.',1)});return}
  if(k.indexOf('kb_t')===0){KB.tier=+k.slice(4);KB.arm='';rerender();return}
  if(k==='kb_refresh'){ACC.last=0;KB.hist=null;rerender();refresh();return}
  if(k==='kb_play'){
@@ -1669,9 +1679,10 @@ function act(k){
   n=n.trim();
   if(n.length<3||n.length>16)return say('Pseudo : 3 à 16 caractères.',1);
   if(p.length<8)return say('Mot de passe : 8 caractères minimum.',1);
+  var pr=reg?pPhone((el('aph')||{}).value):null;if(reg&&pr.err)return say(pr.err,1);
   if(reg&&!a)return say('Tu dois confirmer avoir 18 ans ou plus.',1);
   ACC.busy=true;say('⏳ Connexion au serveur… (il peut mettre un moment à se réveiller)');
-  request(reg?{t:'register',name:n,password:p,age18:true}:{t:'login',name:n,password:p},function(m){
+  request(reg?{t:'register',name:n,password:p,age18:true,phone:pr.phone}:{t:'login',name:n,password:p},function(m){
    ACC.busy=false;
    if(m.t==='auth_ok'){saveUser(m.user,m.auth);ACC.mode=null;ACC.note=m.created?'🎉 Compte créé ! '+m.user.kobo+' kobo offerts.':'✅ Bienvenue '+m.user.name+' !';render()}
    else say(m.msg||'Erreur.',1)})}
@@ -1683,7 +1694,7 @@ function refresh(){
  if(!ACC.user||ACC.busy||Date.now()-ACC.last<(w?4000:60000)||!el('lbi')||!(el('accbox')||w))return;
  ACC.last=Date.now();
  request({t:wal?'wallet':'me'},function(m){
-  if(m.t==='wallet'){KB.hist=m.hist||[];saveUser({name:ACC.user.name,kobo:m.kobo});rerender()}
+  if(m.t==='wallet'){KB.hist=m.hist||[];saveUser(Object.assign({},ACC.user,{kobo:m.kobo}));rerender()}
   else if(m.t==='me'){var ch=!ACC.user||ACC.user.kobo!==m.user.kobo;saveUser(m.user);if(ch&&!ACC.mode){if(el('kbw'))rerender();else render()}}
   else if(m.code==='no_user'||m.code==='expired'){clearUser();ACC.note='Session expirée : reconnecte-toi.';render()}})}
 if(el('lbi'))new MutationObserver(function(){setTimeout(refresh,50)}).observe(el('lbi'),{childList:true});

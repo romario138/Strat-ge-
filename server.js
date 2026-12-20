@@ -306,7 +306,11 @@ async function start(cfg) {
       if (m.t !== 'me' && s.room && s.room.G && !s.room.G.over) return err(s, 'in_game', 'Termine ta partie avant de changer de compte');
       if (m.t === 'logout') { s.user = null; s.name = 'Joueur'; return out(s, { t: 'logged_out' }); }
       let r;
-      if (m.t === 'register') r = await auth.register(m.name, m.password, m.age18 === true, conn.ip);
+      if (m.t === 'set_phone') {
+        if (!s.user) return out(s, { t: 'auth_error', code: 'no_user', msg: 'Non connecté' });
+        s.user = await auth.setPhone(s.user, m.phone); return out(s, { t: 'me', user: auth.pub(s.user) });
+      }
+      if (m.t === 'register') r = await auth.register(m.name, m.password, m.age18 === true, conn.ip, m.phone);
       else if (m.t === 'login') r = await auth.login(m.name, m.password, conn.ip);
       else if (m.t === 'auth') {
         const u = await auth.verify(m.auth);
@@ -339,7 +343,7 @@ async function start(cfg) {
     const s = conn.session; if (!s) return conn.send({ t: 'error', code: 'no_hello', msg: 'Envoie d’abord « hello »' });
     switch (m.t) {
       case 'name': if (!s.user) s.name = cleanName(m.name); break;
-      case 'register': case 'login': case 'auth': case 'logout': case 'me': doAuth(s, conn, m); break;
+      case 'register': case 'login': case 'auth': case 'logout': case 'me': case 'set_phone': doAuth(s, conn, m); break;
       case 'quick': quick(s); break;
       case 'bet_quick': betQuick(s, m.stake); break;
       case 'wallet': if (!s.user) err(s, 'login', 'Connecte-toi à ton compte.'); else auth.fresh(s.user).then(async (u) => { if (u) s.user = u; out(s, { t: 'wallet', kobo: s.user.kobo, hist: await auth.store.history(s.user.id, 20) }); }).catch(() => err(s, 'server', 'Erreur serveur')); break;

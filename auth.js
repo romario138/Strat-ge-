@@ -33,11 +33,16 @@ function fileStore(dir) {
     async byId(id) { return db.users[id] || null; },
     async create(u, bonus) {
       if (Object.values(db.users).some((x) => x.key === u.key)) { const e = new Error('taken'); e.code = 'taken'; throw e; }
+      if (u.phone && Object.values(db.users).some((x) => x.phone === u.phone)) { const e = new Error('phone_taken'); e.code = 'phone_taken'; throw e; }
       const row = Object.assign({ id: db.next++, ver: 0, createdAt: new Date().toISOString(), ledger: [] }, u);
       if (bonus) row.ledger.push({ delta: bonus, reason: 'bonus_inscription', after: u.kobo, at: row.createdAt });
       db.users[row.id] = row; save(); return row;
     },
     async touch(id) { if (db.users[id]) { db.users[id].lastLogin = new Date().toISOString(); save(); } },
+    async setPhone(id, phone, op) {
+      if (Object.values(db.users).some((x) => x.phone === phone)) { const e = new Error('phone_taken'); e.code = 'phone_taken'; throw e; }
+      const u = db.users[id]; u.phone = phone; u.op = op; save(); return u;
+    },
     // --- mises : la mise est bloquée au début de la partie, le règlement est fait une seule fois ---
     async holdBet(a, b, stake) {
       const ua = db.users[a], ub = db.users[b];
@@ -73,6 +78,9 @@ async function pgStore(url) {
     id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, key TEXT UNIQUE NOT NULL, pass TEXT NOT NULL,
     kobo BIGINT NOT NULL DEFAULT 0, ver INT NOT NULL DEFAULT 0, age_ok_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_login TIMESTAMPTZ)`);
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT');
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS op TEXT');
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_uq ON users(phone) WHERE phone IS NOT NULL');
   await pool.query(`CREATE TABLE IF NOT EXISTS ledger(
     id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id), delta BIGINT NOT NULL,
     reason TEXT NOT NULL, balance_after BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
@@ -80,7 +88,7 @@ async function pgStore(url) {
   await pool.query(`CREATE TABLE IF NOT EXISTS bets(
     id BIGSERIAL PRIMARY KEY, stake BIGINT NOT NULL, a BIGINT NOT NULL, b BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
     winner BIGINT, fee BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), settled_at TIMESTAMPTZ)`);
-  const row = (r) => r && { id: String(r.id), name: r.name, key: r.key, pass: r.pass, kobo: Number(r.kobo), ver: r.ver };
+  const row = (r) => r && { id: String(r.id), name: r.name, key: r.key, pass: r.pass, kobo: Number(r.kobo), ver: r.ver, phone: r.phone || null, op: r.op || null };
   return {
     kind: 'postgres',
     async secret() {
@@ -95,13 +103,17 @@ async function pgStore(url) {
       const c = await pool.connect();
       try {
         await c.query('BEGIN');
-        const r = await c.query('INSERT INTO users(name,key,pass,kobo,age_ok_at) VALUES($1,$2,$3,$4,now()) RETURNING *', [u.name, u.key, u.pass, u.kobo]);
+        const r = await c.query('INSERT INTO users(name,key,pass,kobo,phone,op,age_ok_at) VALUES($1,$2,$3,$4,$5,$6,now()) RETURNING *', [u.name, u.key, u.pass, u.kobo, u.phone || null, u.op || null]);
         if (bonus) await c.query("INSERT INTO ledger(user_id,delta,reason,balance_after) VALUES($1,$2,'bonus_inscription',$3)", [r.rows[0].id, bonus, u.kobo]);
         await c.query('COMMIT'); return row(r.rows[0]);
-      } catch (e) { try { await c.query('ROLLBACK'); } catch (x) {} if (e.code === '23505') { const t = new Error('taken'); t.code = 'taken'; throw t; } throw e; }
+      } catch (e) { try { await c.query('ROLLBACK'); } catch (x) {} if (e.code === '23505') { const ph = /phone/.test(String(e.constraint || '') + String(e.detail || '')); const t = new Error(ph ? 'phone_taken' : 'taken'); t.code = ph ? 'phone_taken' : 'taken'; throw t; } throw e; }
       finally { c.release(); }
     },
     async touch(id) { await pool.query('UPDATE users SET last_login=now() WHERE id=$1', [id]); },
+    async setPhone(id, phone, op) {
+      try { return row((await pool.query('UPDATE users SET phone=$1, op=$2 WHERE id=$3 RETURNING *', [phone, op, id])).rows[0]); }
+      catch (e) { if (e.code === '23505') { const t = new Error('phone_taken'); t.code = 'phone_taken'; throw t; } throw e; }
+    },
     async holdBet(a, b, stake) {
       const c = await pool.connect();
       try {
@@ -162,7 +174,7 @@ async function makeAuth(opts) {
 
   const sign = (body) => crypto.createHmac('sha256', secret).update(body).digest('base64url');
   const issue = (u) => { const b = Buffer.from(JSON.stringify({ u: u.id, v: u.ver, e: Date.now() + TOKEN_DAYS * 864e5 })).toString('base64url'); return b + '.' + sign(b); };
-  const pub = (u) => ({ name: u.name, kobo: u.kobo });
+  const pub = (u) => ({ name: u.name, kobo: u.kobo, op: u.op || null, phone: u.phone ? u.phone[0] + '••••••' + u.phone.slice(-2) : null });
   const fail = (code, msg) => { const e = new Error(msg); e.code = code; return e; };
 
   function throttle(map, k, max, ms) { const now = Date.now(), r = map.get(k); if (r && r.until > now && r.n >= max) throw fail('rate', 'Trop de tentatives, réessaie dans quelques minutes.'); }
@@ -174,6 +186,14 @@ async function makeAuth(opts) {
     if (RESERVED.includes(nameKey(name))) throw fail('bad_name', 'Ce pseudo est réservé.');
     return name;
   }
+  // Numéro Mobile Money camerounais : 9 chiffres commençant par 6 (le +237 est accepté), MTN ou Orange
+  function checkPhone(raw) {
+    const s = String(raw == null ? '' : raw).replace(/[\s.\-()]/g, '').replace(/^(\+|00)?237/, '');
+    if (!/^6\d{8}$/.test(s)) throw fail('bad_phone', 'Numéro invalide : 9 chiffres commençant par 6 (ex. 6XXXXXXXX).');
+    const op = /^(67|65[0-4]|68)/.test(s) ? 'mtn' : /^(69|65[5-9]|64)/.test(s) ? 'orange' : null;
+    if (!op) throw fail('bad_phone', 'Seuls les numéros MTN et Orange sont acceptés.');
+    return { phone: s, op };
+  }
   function checkPass(pw) {
     if (typeof pw !== 'string' || pw.length < 8 || pw.length > 64) throw fail('bad_pass', 'Mot de passe : 8 à 64 caractères.');
     return pw;
@@ -181,16 +201,22 @@ async function makeAuth(opts) {
 
   return {
     store,
-    async register(name, password, age18, ip) {
+    async register(name, password, age18, ip, phoneRaw) {
       if (age18 !== true) throw fail('age', 'Tu dois confirmer avoir 18 ans ou plus.');
-      name = checkName(name); checkPass(password);
+      name = checkName(name); checkPass(password); const ph = checkPhone(phoneRaw);
       throttle(regs, ip || '?', 5, 36e5); hit(regs, ip || '?', 36e5);
       const salt = crypto.randomBytes(16).toString('base64url');
       const pass = 'scrypt$' + salt + '$' + (await scrypt(password, salt)).toString('base64url');
       try {
-        const u = await store.create({ name, key: nameKey(name), pass, kobo: startKobo }, startKobo);
+        const u = await store.create({ name, key: nameKey(name), pass, kobo: startKobo, phone: ph.phone, op: ph.op }, startKobo);
         return { user: u, auth: issue(u) };
-      } catch (e) { if (e.code === 'taken') throw fail('taken', 'Ce pseudo est déjà pris.'); throw e; }
+      } catch (e) { if (e.code === 'taken') throw fail('taken', 'Ce pseudo est déjà pris.'); if (e.code === 'phone_taken') throw fail('phone_taken', 'Ce numéro est déjà utilisé par un autre compte.'); throw e; }
+    },
+    async setPhone(user, phoneRaw) {
+      const u = await store.byId(user.id); if (!u) throw fail('no_user', 'Compte introuvable.');
+      if (u.phone) throw fail('phone_set', 'Ton numéro est déjà enregistré.');
+      const ph = checkPhone(phoneRaw);
+      try { return await store.setPhone(u.id, ph.phone, ph.op); } catch (e) { if (e.code === 'phone_taken') throw fail('phone_taken', 'Ce numéro est déjà utilisé par un autre compte.'); throw e; }
     },
     async login(name, password, ip) {
       const k = nameKey(typeof name === 'string' ? name.trim() : ''), kk = 'u:' + k, ki = 'i:' + (ip || '?');
