@@ -883,7 +883,7 @@ function show(v){view=v;var h="";
  if(v=="difficulty"){h='<div class="lg">Choisis ton adversaire</div><div class="gp"><b>⚔️ Niveau de l’intelligence artificielle</b><p>Le niveau choisi détermine sa profondeur de réflexion et les points d’expérience gagnés ou perdus.</p>'+["⭐ Facile","⚡ Normal","🏆 Difficile"].map(function(l,i){return'<button class="gb '+(i==df?'':'s')+'" data-a="difficulty-'+i+'">'+l+(i==df?' ✓':'')+'</button>'}).join("")+'</div><div class="gp"><b>🧠 Personnalité de ton adversaire</b><p>Chaque profil adopte une façon différente de combattre.</p>'+[["⚔️ Agressif","Fait pression et cherche à te faire piocher."],["🧩 Tacticien","Prépare ses enchaînements et anticipe les réponses."],["🛡️ Défensif","Protège ses avantages et garde ses contres."],["🎭 Imprévisible","Varie ses décisions et change de rythme."]].map(function(x,i){return'<button class="gb '+(i==aiStyle?'':'s')+'" data-a="style-'+i+'">'+x[0]+(i==aiStyle?' ✓':'')+'<small style="display:block;opacity:.8">'+x[1]+'</small></button>'}).join("")+'</div><div class="gp"><b>Récompenses de cette partie</b><br>🏆 Victoire : '+[35,55,80][df]+' XP<br>💀 Défaite : −'+[35,22,10][df]+' XP</div><button class="gb" data-a="startgame">▶ COMMENCER LE DUEL</button><button class="gb s" data-a="home">← Retour</button>'}
  if(v=="home"){var ids=POOL.filter(function(id){return PW[id]}).sort(function(){return Math.random()-.5}).slice(0,3);
   h='<div class="hm"><button class="hq" data-a="rules" aria-label="Règles">?<small>Règles</small></button><button class="hg" data-a="prof" aria-label="Réglages">⚙️</button><div class="hl"><div class="crown">👑</div><div class="lg">Stratège</div><div class="tag">Affronte, collectionne, deviens le meilleur !</div></div>'+
-  '<div class="pc"><div class="pr"><div class="av2"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2" fill="#9aa3bd"/><path d="M3.5 21c0-4.7 3.8-7.5 8.5-7.5s8.5 2.8 8.5 7.5z" fill="#9aa3bd"/></svg></div><div class="pi"><div class="pn2"><span class="nm">'+esc(D.name)+'</span><span class="rk">Niv. '+lvl()+' · '+rank()+'</span></div><div class="xb"><i style="width:'+D.xp%100+'%"></i><em>'+D.xp%100+' / 100 XP</em></div></div></div><div class="cu2"><span>🪙 '+(D.gold||0)+' <b data-a="wallet">+</b></span><span>💎 '+(D.gems||0)+' <b data-a="wallet">+</b></span></div><div class="st" style="text-align:center;margin-top:6px">'+D.w+'/'+D.g+' victoires · série '+D.s+' (record '+D.bs+')</div></div>'+
+  '<div class="pc"><div class="pr"><div class="av2"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2" fill="#9aa3bd"/><path d="M3.5 21c0-4.7 3.8-7.5 8.5-7.5s8.5 2.8 8.5 7.5z" fill="#9aa3bd"/></svg></div><div class="pi"><div class="pn2"><span class="nm">'+esc(D.name)+'</span><span class="rk">Niv. '+lvl()+' · '+rank()+'</span></div><div class="xb"><i style="width:'+D.xp%100+'%"></i><em>'+D.xp%100+' / 100 XP</em></div></div></div><div class="cu2"><span>🪙 '+(window.KOBO_NOW!=null?window.KOBO_NOW:(D.gold||0))+' <b data-a="wallet">+</b></span><span>💎 '+(D.gems||0)+' <b data-a="wallet">+</b></span></div><div class="st" style="text-align:center;margin-top:6px">'+D.w+'/'+D.g+' victoires · série '+D.s+' (record '+D.bs+')</div></div>'+
   '<div class="sv">À savoir</div><div class="car" id="car" data-a="coll">'+ids.map(function(id){var q=rar(id);return'<div class="sl" style="--r:'+q[1]+'"><div class="ph" style="background-image:url('+IMG[id]+')"></div><div><b>'+nm(id)+'</b><span class="rr">'+q[0]+'</span><div class="ex">'+((window.SH&&SH[id])||PW[id])+'</div><div class="co">⚡ Coût '+COST[id]+'</div><div class="vd">🔍 Voir les détails</div></div></div>'}).join("")+'</div><div id="cdots">'+ids.map(function(x,i){return'<i'+(i?"":' class="on"')+'></i>'}).join("")+'</div><div class="cap">👆 Touche ici pour voir la collection ('+D.seen.length+'/'+POOL.length+')</div>'+
   '<nav class="bn"><button class="b1" data-a="play"><span>⚔️</span>Jouer IA</button><button class="b2" data-a="online"><span>🌐</span>Jeu en ligne</button><button class="b3" data-a="wallet"><span>💳</span>Mon compte</button><button class="b4" data-a="prof"><span>👤</span>Profil et réglages</button></nav></div>'}
  if(v=="coll"){h='<h2>🃏 Collection des cartes : '+D.seen.length+'/'+POOL.length+'</h2><input class="gi" id="cs" placeholder="🔍 Rechercher une carte…" value="'+esc(cq)+'"><p class="cap">👆 Touche une carte découverte pour lire son explication détaillée</p><div id="cgrid">'+cgh()+'</div><button class="gb s" data-a="home">← Retour</button>'}
@@ -1315,7 +1315,7 @@ if(lb)new MutationObserver(function(){if(lb.hidden)game()}).observe(lb,{attribut
       try { ws = new WebSocket(url); } catch (e) { net.connecting = null; return rej(new Error('Adresse du serveur invalide.')); }
       var slow = setTimeout(function () { msg('⏳ Le serveur se réveille, patiente (jusqu’à 1 minute)…'); }, 4000);
       var dead = setTimeout(function () { if (!done) { done = true; net.connecting = null; try { ws.onclose = null; ws.close(); } catch (e) {} rej(new Error('Le serveur ne répond pas.')); } }, 75000);
-      ws.onopen = function () { ws.send(JSON.stringify({ t: 'hello', name: playerName(), token: net.token || undefined })); };
+      ws.onopen = function () { ws.send(JSON.stringify({ t: 'hello', name: playerName(), token: net.token || undefined, auth: lsGet('stratAuth') || undefined })); };
       ws.onmessage = function (e) {
         var m; try { m = JSON.parse(e.data); } catch (x) { return; }
         if (m.t === 'welcome') {
@@ -1352,6 +1352,7 @@ if(lb)new MutationObserver(function(){if(lb.hidden)game()}).observe(lb,{attribut
     switch (m.t) {
       case 'queued': OL.searching = true; msg('🔎 Recherche d’un adversaire… <button class="gb s" data-w="cancelq" style="display:inline-block;width:auto;padding:6px 12px">Annuler</button>', 0, 1); break;
       case 'room': msg('🔑 Salon <b style="font-size:22px;letter-spacing:3px">' + esc(m.code) + '</b> créé. Donne ce code à ton ami, la partie démarre dès qu’il rejoint. <button class="gb s" data-w="cancelq" style="display:inline-block;width:auto;padding:6px 12px">Annuler</button>', 0, 1); OL.searching = true; break;
+      case 'wallet': if (window.KOBO_WALLET) window.KOBO_WALLET(m); break;
       case 'cancelled': OL.searching = false; msg('Recherche annulée.'); break;
       case 'room_expired': OL.searching = false; msg('Le salon a expiré.', 1); break;
       case 'start': beginMatch(m.opp, null); break;
@@ -1580,6 +1581,115 @@ if(lb)new MutationObserver(function(){if(lb.hidden)game()}).observe(lb,{attribut
 })();
 
 </script>
+<script>
+/* ===== Comptes joueurs : inscription / connexion (dans « Jeu en ligne ») ===== */
+(function(){
+var LA='stratAuth',LU='stratUser';
+function el(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
+var ACC={mode:null,busy:false,user:null,last:0,note:''};
+try{ACC.user=JSON.parse(lsGet(LU)||'null')}catch(e){}
+if(!lsGet(LA))ACC.user=null;
+Object.defineProperty(ACC,'note',{get:function(){return Date.now()-(this._at||0)<12000?this._n:''},set:function(v){this._n=v;this._at=Date.now()}});
+function say(t,bad){var m=el('amsg');if(!m)return;m.textContent=t;m.style.color=bad?'#ff9a9a':'#ffd96a'}
+function box(){
+ if(ACC.user)return'<div class="gp" id="accbox"><b>👤 '+esc(ACC.user.name)+' · 🪙 '+esc(ACC.user.kobo)+' kobo</b><p>'+esc(ACC.note||'Compte connecté : ton pseudo est utilisé en ligne.')+'</p><button class="gb s" data-w="acc_out">Se déconnecter</button></div>';
+ if(ACC.mode){var reg=ACC.mode==='reg';
+  return'<div class="gp" id="accbox"><b style="display:block;margin-bottom:6px;font-size:17px">'+(reg?'✨ Créer un compte':'🔑 Se connecter')+'</b>'
+   +'<label>Pseudo<input class="gi" id="au" maxlength="16" autocapitalize="off" autocomplete="username" spellcheck="false" placeholder="3 à 16 caractères"></label>'
+   +'<label>Mot de passe<input class="gi" id="ap" type="password" maxlength="64" autocomplete="'+(reg?'new-password':'current-password')+'" placeholder="8 caractères minimum"></label>'
+   +(reg?'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aa" style="width:22px;height:22px"> J’ai 18 ans ou plus</label>':'')
+   +'<div id="amsg" style="min-height:20px;margin:6px 0;font-weight:700"></div>'
+   +'<button class="gb" data-w="acc_go">'+(reg?'Créer mon compte':'Me connecter')+'</button><button class="gb s" data-w="acc_back">Retour</button></div>';}
+ return'<div class="gp" id="accbox"><b>👤 Compte</b><p>'+esc(ACC.note||'Crée un compte pour garder ton pseudo et ton solde de kobo. Facultatif pour la partie libre.')+'</p><button class="gb" data-w="acc_reg">Créer un compte</button><button class="gb s" data-w="acc_in">Se connecter</button></div>';
+}
+function render(){var l=el('lbi');if(l&&window.ONL)l.innerHTML=window.ONL()}
+var _O=window.ONL;
+var KB={tier:100,arm:'',hist:null,view:''},TIERS=[50,100,250,500,1000],RATE={50:.06,100:.05,250:.05,500:.08,1000:.08};
+var WARN=/<div class="gp" style="border:1px solid #ff8a8a[\s\S]*?<\/div>/;
+function calc(n){var pot=2*n,fee=Math.round(pot*RATE[n]);return{pot:pot,fee:fee,net:pot-fee,pct:Math.round(RATE[n]*100)}}
+function wm(t,bad){var m=el('wmsg');if(m){m.textContent=t;m.style.color=bad?'#ff9a9a':'#ffd96a'}}
+var BACK='<button class="gb s" data-w="om-home">← Retour</button>',WMSG='<div id="wmsg" style="margin-top:8px;font-weight:700;color:#ffd96a;min-height:1.2em"></div>';
+function privHtml(){if(KB.view!=='priv')ACC.last=0;KB.view='priv';
+ var h='<h2>🔒 Jeu privé · avec mises</h2><span id="kbw" hidden></span>';
+ if(!ACC.user)return h+box()+'<div class="gp"><p>Les mises se jouent en <b>kobo</b>, la monnaie du jeu. Connecte-toi pour utiliser ton solde.</p></div>'+BACK;
+ var c=calc(KB.tier),n=KB.tier;
+ return h+'<div class="gp"><span class="pill">🪙 '+esc(ACC.user.kobo)+' kobo</span> <small>'+esc(ACC.user.name)+'</small><button class="gb s" data-a="wallet">👛 Mon compte</button></div>'
+ +'<div class="gp"><b>Choisis ta mise</b><div class="tg4">'+TIERS.map(function(x){return'<button class="'+(x==n?'on':'')+'" data-w="kb_t'+x+'">'+x+'<small>frais '+Math.round(RATE[x]*100)+' %</small></button>'}).join('')+'</div>'
+ +'<table class="tbx"><tr><td>Ta mise</td><td>'+n+' 🪙</td></tr><tr><td>Mise de l’adversaire</td><td>'+n+' 🪙</td></tr><tr><td>Cagnotte</td><td>'+c.pot+' 🪙</td></tr><tr><td>Commission ('+c.pct+' % de la cagnotte)</td><td>− '+c.fee+' 🪙</td></tr><tr class="gain"><td>Gain net si tu gagnes</td><td>'+c.net+' 🪙</td></tr></table>'
+ +'<button class="gb" data-w="kb_play">⚔️ Miser '+n+' kobo et jouer</button></div>'
+ +'<details class="gp how"><summary>ℹ️ Comment ça marche ?</summary><ul><li>Ta mise est bloquée au début de la partie.</li><li>Ton adversaire mise le même montant.</li><li>Le gagnant reçoit la cagnotte moins la commission.</li><li>Égalité ou panne du serveur : les mises sont remboursées.</li><li>Les kobo sont une monnaie de jeu pour l’instant.</li></ul></details>'+WMSG+'<small>🔞 Réservé aux majeurs. Joue de façon responsable.</small>'+BACK}
+var LAB={bonus_inscription:'🎁 Bonus d’inscription',mise:'⚔️ Mise',gain:'🏆 Gain',remboursement:'↩️ Remboursement'};
+function histHtml(){if(!KB.hist)return'<small>Chargement…</small>';if(!KB.hist.length)return'<small>Aucune opération.</small>';
+ return KB.hist.map(function(x){var d=new Date(x.at),pos=x.delta>0;return'<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 0;border-top:1px solid #ffffff22"><span>'+esc(LAB[x.reason]||x.reason)+'<br><small>'+(isNaN(d)?'':d.toLocaleDateString('fr-FR')+' '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}))+'</small></span><b style="color:'+(pos?'#7dff9a':'#ff9a9a')+'">'+(pos?'+':'')+esc(x.delta)+'</b></div>'}).join('')}
+window.WAL=function(){if(KB.view!=='wal'){ACC.last=0;KB.hist=null}KB.view='wal';
+ var h='<h2>👛 Mon compte</h2><span id="kbw" hidden></span>';
+ if(!ACC.user)return h+box()+'<button class="gb s" data-a="home">← Retour</button>';
+ return h+box()+'<div class="gp"><b>Dépôt et retrait</b><p>Pas encore disponibles : pour l’instant, le jeu se joue avec des kobo offerts.</p></div><div class="gp"><b>Historique</b>'+histHtml()+'</div>'+WMSG+'<button class="gb s" data-a="home">← Retour</button>'};
+window.ONL=function(){var h=_O();
+ if(h.indexOf('data-w="pq"')>=0)return privHtml();
+ if(h.indexOf('data-w="quick"')<0&&h.indexOf('data-w="om-free"')<0)return h;
+ if(h.indexOf('data-w="om-free"')>=0)h=h.replace(WARN,'').replace(/<small>Les mises[^<]*<\/small>/,'<small>Les mises se jouent en kobo 🪙 (monnaie du jeu).</small>');
+ return h.replace('</h2>','</h2>'+box())};
+function toast(t){var d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 14px);transform:translateX(-50%);z-index:2147483000;max-width:92vw;padding:12px 18px;border-radius:14px;background:linear-gradient(145deg,#4a2fb0,#2a1a78);border:2px solid #ffd96a;color:#fff;font:800 15px system-ui;text-align:center;box-shadow:0 8px 24px #000a';document.body.appendChild(d);setTimeout(function(){d.remove()},6500)}
+window.KOBO_WALLET=function(m){if(m.hist)return;
+ if(ACC.user&&m.kobo!=null){ACC.user.kobo=m.kobo;saveUser(ACC.user)}
+ var t=m.reason==='gain'?'🏆 Gagné ! +'+m.delta+' kobo':m.reason==='perte'?'💔 Perdu : '+m.delta+' kobo':'🤝 Égalité : mise remboursée';
+ toast(t+' · Solde : '+m.kobo+' kobo')};
+function rerender(){var l=el('lbi');if(l&&el('kbw'))l.innerHTML=KB.view==='wal'?window.WAL():window.ONL()}
+function request(o,done){
+ var D=window.DUEL_ONLINE;if(!D||!D.serverUrl()){done({t:'auth_error',msg:'Serveur non configuré.'});return}
+ D.connect().then(function(){
+  var ws=D.net.ws,tm=setTimeout(function(){ws.removeEventListener('message',on);done({t:'auth_error',msg:'Le serveur ne répond pas.'})},15000);
+  function on(e){var m;try{m=JSON.parse(e.data)}catch(x){return}
+   if(m.t==='auth_ok'||m.t==='auth_error'||m.t==='logged_out'||m.t==='me'||(m.t==='wallet'&&m.hist)||m.t==='error'){ws.removeEventListener('message',on);clearTimeout(tm);done(m.t==='error'?{t:'auth_error',msg:m.msg}:m)}}
+  ws.addEventListener('message',on);ws.send(JSON.stringify(o));
+ }).catch(function(x){done({t:'auth_error',msg:x.message||'Connexion impossible.'})})}
+function saveUser(u,tok){ACC.user=u;window.KOBO_NOW=u.kobo;lsSet(LU,JSON.stringify(u));if(tok)lsSet(LA,tok)}
+function clearUser(){ACC.user=null;window.KOBO_NOW=null;lsDel(LA);lsDel(LU)}
+if(ACC.user)window.KOBO_NOW=ACC.user.kobo;
+function act(k){
+ if(k.indexOf('kb_t')===0){KB.tier=+k.slice(4);KB.arm='';rerender();return}
+ if(k==='kb_refresh'){ACC.last=0;KB.hist=null;rerender();refresh();return}
+ if(k==='kb_play'){
+  if(!ACC.user)return wm('Connecte-toi d’abord.',1);
+  var n=KB.tier,c=calc(n);if(ACC.user.kobo<n)return wm('Solde insuffisant : il te faut '+n+' kobo.',1);
+  if(KB.arm!=='p'+n){KB.arm='p'+n;return wm('Miser '+n+' kobo ? Cagnotte '+c.pot+', commission '+c.fee+', gain net '+c.net+' si tu gagnes. Touche encore pour confirmer.')}
+  KB.arm='';wm('Connexion…');var D=window.DUEL_ONLINE;
+  if(!D||!D.serverUrl())return wm('Serveur non configuré.',1);
+  D.connect().then(function(){D.net.ws.send(JSON.stringify({t:'bet_quick',stake:n}))}).catch(function(x){wm(x.message||'Connexion impossible.',1)});return}
+ if(k==='acc_reg'||k==='acc_in'){ACC.note='';ACC.mode=k==='acc_reg'?'reg':'in';render();return}
+ if(k==='acc_back'){ACC.mode=null;render();return}
+ if(k==='acc_out'){var tok=lsGet(LA);clearUser();request({t:'logout'},function(){});ACC.note='Tu es déconnecté.';render();return}
+ if(k==='acc_go'){
+  if(ACC.busy)return;var reg=ACC.mode==='reg',n=(el('au')||{}).value||'',p=(el('ap')||{}).value||'',a=!!(el('aa')&&el('aa').checked);
+  n=n.trim();
+  if(n.length<3||n.length>16)return say('Pseudo : 3 à 16 caractères.',1);
+  if(p.length<8)return say('Mot de passe : 8 caractères minimum.',1);
+  if(reg&&!a)return say('Tu dois confirmer avoir 18 ans ou plus.',1);
+  ACC.busy=true;say('⏳ Connexion au serveur… (il peut mettre un moment à se réveiller)');
+  request(reg?{t:'register',name:n,password:p,age18:true}:{t:'login',name:n,password:p},function(m){
+   ACC.busy=false;
+   if(m.t==='auth_ok'){saveUser(m.user,m.auth);ACC.mode=null;ACC.note=m.created?'🎉 Compte créé ! '+m.user.kobo+' kobo offerts.':'✅ Bienvenue '+m.user.name+' !';render()}
+   else say(m.msg||'Erreur.',1)})}
+}
+(el('lb')||document).addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-w]');if(!b)return;var k=b.dataset.w;if(k.indexOf('acc_')!==0&&k.indexOf('kb_')!==0)return;e.stopPropagation();e.preventDefault();act(k)},true);
+/* rafraîchit le solde (et vérifie que la session est valable) quand on ouvre le lobby */
+function refresh(){
+ var w=el('kbw'),wal=w&&KB.view==='wal';
+ if(!ACC.user||ACC.busy||Date.now()-ACC.last<(w?4000:60000)||!el('lbi')||!(el('accbox')||w))return;
+ ACC.last=Date.now();
+ request({t:wal?'wallet':'me'},function(m){
+  if(m.t==='wallet'){KB.hist=m.hist||[];saveUser({name:ACC.user.name,kobo:m.kobo});rerender()}
+  else if(m.t==='me'){var ch=!ACC.user||ACC.user.kobo!==m.user.kobo;saveUser(m.user);if(ch&&!ACC.mode){if(el('kbw'))rerender();else render()}}
+  else if(m.code==='no_user'||m.code==='expired'){clearUser();ACC.note='Session expirée : reconnecte-toi.';render()}})}
+if(el('lbi'))new MutationObserver(function(){setTimeout(refresh,50)}).observe(el('lbi'),{childList:true});
+})();
+</script>
+
 <style>#sndp input[type=range]{width:100%;accent-color:#ffd96a}#sndp label{display:block;margin:10px 0 2px;font-weight:700}.hs{position:absolute;top:0;left:54px;width:46px;height:46px;border-radius:50%;border:2px solid #ffe23d;background:linear-gradient(145deg,#5b3fd0,#2d1c86);font-size:22px;box-shadow:0 0 14px #ffd96a66}</style>
 <script>
 /* ===== Sons : musiques + bruitages ===== */

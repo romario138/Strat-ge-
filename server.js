@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const D = require('./engine.js');
+const { makeAuth } = require('./auth.js');
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_FRAME = 64 * 1024;
@@ -76,7 +77,7 @@ class Conn extends EventEmitter {
 // ------------------------------------------------------------
 // Serveur
 // ------------------------------------------------------------
-function start(cfg) {
+async function start(cfg) {
   cfg = Object.assign({
     port: +process.env.PORT || 8080,
     turnMs: +process.env.TURN_MS || 30000,        // durée d'un tour
@@ -87,9 +88,15 @@ function start(cfg) {
     rateBurst: +process.env.RATE_BURST || 30,     // messages en rafale autorisés par connexion
     rateRate: +process.env.RATE_PER_S || 10,      // puis messages par seconde
     origins: (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean), // vide = tout accepter (dev)
+    startKobo: process.env.START_KOBO === undefined ? 100 : Math.max(0, parseInt(process.env.START_KOBO, 10) || 0), // kobo offerts à l'inscription
     logFile: process.env.GAME_LOG === undefined ? path.join(__dirname, 'data', 'games.jsonl') : process.env.GAME_LOG, // '' = pas de journal
   }, cfg || {});
 
+  const auth = await makeAuth({ dir: path.join(__dirname, 'data'), startKobo: cfg.startKobo, store: cfg.authStore });
+  const TIERS = { 50: .06, 100: .05, 250: .05, 500: .08, 1000: .08 }; // mise → frais (part de la cagnotte)
+  const busyUsers = new Set();  // comptes ayant une mise en attente ou en cours (une seule à la fois)
+  let betQ = [];                // sessions en attente d'une partie avec mises
+  try { const n = await auth.store.refundOpen(); if (n) console.log('Mises interrompues remboursées :', n); } catch (e) { console.error('remboursement au démarrage:', e.message); }
   const sessions = new Map();   // token → session
   const rooms = new Map();      // code → room
   let queue = [];               // sessions en attente de partie rapide
@@ -151,6 +158,7 @@ function start(cfg) {
       } catch (e) { console.error('journal:', e.message); }
     }
     room.players.forEach((p) => { if (p) clearTimeout(p.grace); });
+    if (room.bet) settleBetRoom(room);
     room.cleanup = setTimeout(() => dropRoom(room), 120000); room.cleanup.unref && room.cleanup.unref();
   }
   function dropRoom(room) {
@@ -167,8 +175,53 @@ function start(cfg) {
     room.players.forEach((s, i) => { out(s, { t: 'start', you: i, opp: room.players[i ^ 1].name, code: room.code }); });
     setClock(room, true); broadcast(room);
   }
+  function leaveBetQ(s) { if (betQ.includes(s)) { betQ = betQ.filter((x) => x !== s); if (s.user) busyUsers.delete(String(s.user.id)); } }
+  async function settleBetRoom(room) {
+    const b = room.bet; if (b.done) return; b.done = true;
+    const w = room.G.winner === 0 || room.G.winner === 1 ? room.G.winner : null;
+    try {
+      const r = await auth.store.settleBet(b.id, w == null ? null : b.ids[w], b.fee);
+      room.players.forEach((p, i) => {
+        if (!p) return; const kobo = r && r.kobo[b.ids[i]]; if (kobo != null && p.user) p.user.kobo = kobo;
+        const delta = w == null ? 0 : (w === i ? 2 * b.stake - b.fee - b.stake : -b.stake);
+        out(p, { t: 'wallet', kobo, delta, reason: w == null ? 'nul' : (w === i ? 'gain' : 'perte'), stake: b.stake });
+      });
+    } catch (e) { console.error('règlement de la mise (sera remboursée au prochain démarrage) :', e); }
+    finally { b.ids.forEach((id) => busyUsers.delete(id)); }
+  }
+  async function startBet(s, opp, stake) {
+    let id;
+    try { id = await auth.store.holdBet(String(s.user.id), String(opp.user.id), stake); }
+    catch (e) {
+      [s, opp].forEach((p) => {
+        const bad = e.code === 'funds' && (e.userId == null || String(e.userId) === String(p.user.id));
+        if (bad) { busyUsers.delete(String(p.user.id)); err(p, e.code === 'funds' ? 'funds' : 'server', 'Solde insuffisant : il te faut ' + stake + ' kobo.'); }
+        else if (e.code === 'funds' && p.ws) { p.stake = stake; betQ.push(p); out(p, { t: 'queued', bet: stake }); }
+        else { busyUsers.delete(String(p.user.id)); err(p, 'server', 'Erreur serveur, aucune mise prélevée.'); }
+      });
+      if (e.code !== 'funds') console.error('mise:', e);
+      return;
+    }
+    const players = rnd(2) ? [s, opp] : [opp, s];
+    const room = { code: newCode(), players, G: null, bet: { id, stake, fee: Math.round(2 * stake * TIERS[stake]), ids: players.map((p) => String(p.user.id)) } };
+    rooms.set(room.code, room); startGame(room);
+  }
+  function betQuick(s, stake) {
+    if (!s.user) return err(s, 'login', 'Connecte-toi à ton compte pour jouer avec des mises.');
+    stake = +stake; if (!TIERS[stake]) return err(s, 'bad_stake', 'Mise invalide.');
+    if (!detach(s)) return err(s, 'in_game', 'Une partie est déjà en cours');
+    const uid = String(s.user.id); if (busyUsers.has(uid)) return err(s, 'busy', 'Tu as déjà une mise en cours.');
+    busyUsers.add(uid);
+    auth.fresh(s.user).then((u) => {
+      if (!u || u.kobo < stake) { busyUsers.delete(uid); return err(s, 'funds', 'Solde insuffisant : il te faut ' + stake + ' kobo.'); }
+      s.user = u;
+      const opp = betQ.find((x) => x !== s && x.ws && x.stake === stake);
+      if (opp) { betQ = betQ.filter((x) => x !== opp); startBet(s, opp, stake); }
+      else { s.stake = stake; betQ.push(s); out(s, { t: 'queued', bet: stake }); }
+    }).catch((e) => { busyUsers.delete(uid); console.error('betQuick:', e); err(s, 'server', 'Erreur serveur'); });
+  }
   function detach(s) { // quitter l'état précédent avant une nouvelle recherche
-    queue = queue.filter((x) => x !== s);
+    queue = queue.filter((x) => x !== s); leaveBetQ(s);
     const r = s.room; if (!r) return true;
     if (r.G && !r.G.over) return false;
     if (!r.G) { dropRoom(r); return true; }
@@ -198,7 +251,7 @@ function start(cfg) {
     if (Math.random() < .5) room.players.reverse(); startGame(room);
   }
   function cancel(s) {
-    queue = queue.filter((x) => x !== s);
+    queue = queue.filter((x) => x !== s); leaveBetQ(s);
     const r = s.room; if (r && !r.G && r.players[0] === s) dropRoom(r);
     out(s, { t: 'cancelled' });
   }
@@ -217,15 +270,16 @@ function start(cfg) {
   }
 
   // ----- Connexions / sessions -----
-  function attach(conn, token, name) {
+  function attach(conn, token, name, user) {
     let s = token && sessions.get(token);
     if (s) {
       if (s.ws && s.ws !== conn) { s.ws.removeAllListeners('close'); s.ws.close(4000); }
       s.ws = conn; clearTimeout(s.grace); clearTimeout(s.purge);
-    } else { s = { token: newToken(), name: 'Joueur', ws: conn, room: null, seat: null, sentEv: 0 }; sessions.set(s.token, s); }
-    if (name != null) s.name = cleanName(name);
+    } else { s = { token: newToken(), name: 'Joueur', ws: conn, room: null, seat: null, sentEv: 0, user: null }; sessions.set(s.token, s); }
+    if (user) s.user = user;
+    if (s.user) s.name = s.user.name; else if (name != null) s.name = cleanName(name);
     conn.session = s;
-    out(s, { t: 'welcome', token: s.token, name: s.name });
+    out(s, { t: 'welcome', token: s.token, name: s.name, user: s.user ? auth.pub(s.user) : null });
     const r = s.room;
     if (r && r.G) {
       pushState(r, s.seat, 'sync', Math.max(0, r.G.events.length - 40));
@@ -236,7 +290,7 @@ function start(cfg) {
   }
   function lost(conn) {
     const s = conn.session; if (!s || s.ws !== conn) return;
-    s.ws = null; queue = queue.filter((x) => x !== s);
+    s.ws = null; queue = queue.filter((x) => x !== s); leaveBetQ(s);
     const r = s.room;
     if (r && r.G && !r.G.over) {
       const o = r.players[s.seat ^ 1]; if (o) out(o, { t: 'opp', connected: false, graceMs: cfg.graceMs });
@@ -244,6 +298,30 @@ function start(cfg) {
       s.grace.unref && s.grace.unref();
     } else if (r && !r.G) dropRoom(r);
     s.purge = setTimeout(() => { if (!s.ws && (!s.room || s.room.ended)) sessions.delete(s.token); }, 10 * 60 * 1000); s.purge.unref && s.purge.unref();
+  }
+
+  // ----- Comptes -----
+  async function doAuth(s, conn, m) {
+    try {
+      if (m.t !== 'me' && s.room && s.room.G && !s.room.G.over) return err(s, 'in_game', 'Termine ta partie avant de changer de compte');
+      if (m.t === 'logout') { s.user = null; s.name = 'Joueur'; return out(s, { t: 'logged_out' }); }
+      let r;
+      if (m.t === 'register') r = await auth.register(m.name, m.password, m.age18 === true, conn.ip);
+      else if (m.t === 'login') r = await auth.login(m.name, m.password, conn.ip);
+      else if (m.t === 'auth') {
+        const u = await auth.verify(m.auth);
+        if (!u) return out(s, { t: 'auth_error', code: 'expired', msg: 'Session expirée, reconnecte-toi.' });
+        r = { user: u, auth: m.auth };
+      } else {
+        if (!s.user) return out(s, { t: 'auth_error', code: 'no_user', msg: 'Non connecté' });
+        s.user = (await auth.fresh(s.user)) || s.user; return out(s, { t: 'me', user: auth.pub(s.user) });
+      }
+      s.user = r.user; s.name = r.user.name;
+      out(s, { t: 'auth_ok', auth: r.auth, user: auth.pub(r.user), created: m.t === 'register' });
+    } catch (e) {
+      out(s, { t: 'auth_error', code: e.code || 'server', msg: e.code ? e.message : 'Erreur serveur' });
+      if (!e.code) console.error('auth:', e);
+    }
   }
 
   function onMessage(conn, raw) {
@@ -254,11 +332,17 @@ function start(cfg) {
     let m; try { m = JSON.parse(raw); } catch (e) { return conn.send({ t: 'error', code: 'bad_json', msg: 'JSON invalide' }); }
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return conn.send({ t: 'error', code: 'bad_msg', msg: 'Message invalide' });
     if (m.t === 'ping') return conn.send({ t: 'pong', now: Date.now() });
-    if (m.t === 'hello') { if (conn.session) return; return void attach(conn, typeof m.token === 'string' ? m.token : null, m.name); }
+    if (m.t === 'hello') {
+      if (conn.session || conn.helloing) return; conn.helloing = true;
+      return void (async () => { let u = null; try { u = await auth.verify(m.auth); } catch (e) {} attach(conn, typeof m.token === 'string' ? m.token : null, m.name, u); })();
+    }
     const s = conn.session; if (!s) return conn.send({ t: 'error', code: 'no_hello', msg: 'Envoie d’abord « hello »' });
     switch (m.t) {
-      case 'name': s.name = cleanName(m.name); break;
+      case 'name': if (!s.user) s.name = cleanName(m.name); break;
+      case 'register': case 'login': case 'auth': case 'logout': case 'me': doAuth(s, conn, m); break;
       case 'quick': quick(s); break;
+      case 'bet_quick': betQuick(s, m.stake); break;
+      case 'wallet': if (!s.user) err(s, 'login', 'Connecte-toi à ton compte.'); else auth.fresh(s.user).then(async (u) => { if (u) s.user = u; out(s, { t: 'wallet', kobo: s.user.kobo, hist: await auth.store.history(s.user.id, 20) }); }).catch(() => err(s, 'server', 'Erreur serveur')); break;
       case 'create': create(s); break;
       case 'join': join(s, m.code); break;
       case 'cancel': cancel(s); break;
@@ -273,7 +357,7 @@ function start(cfg) {
   const server = http.createServer((req, res) => {
     if (req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify({ ok: true, rooms: rooms.size, waiting: queue.length, sessions: sessions.size, uptime: Math.round((Date.now() - startedAt) / 1000) }));
+      return res.end(JSON.stringify({ ok: true, rooms: rooms.size, waiting: queue.length, sessions: sessions.size, comptes: auth.store.kind, uptime: Math.round((Date.now() - startedAt) / 1000) }));
     }
     res.writeHead(404); res.end('Not found');
   });
@@ -284,6 +368,7 @@ function start(cfg) {
     const acc = crypto.createHash('sha1').update(key + GUID).digest('base64');
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + acc + '\r\n\r\n');
     const conn = new Conn(socket); conn.over = 0;
+    conn.ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || socket.remoteAddress || '?';
     conn.on('message', (m) => { try { onMessage(conn, m); } catch (e) { console.error('erreur message:', e); conn.send({ t: 'error', code: 'server', msg: 'Erreur serveur' }); } });
     conn.on('close', () => lost(conn));
     // le client a 10 s pour dire « hello »
